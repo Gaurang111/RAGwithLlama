@@ -73,7 +73,8 @@ How to Use
 Project Structure
 -----------------
 ```       
-    ├── app.py
+    ├── rag.py
+    ├── peek_chroma.py      # script to look at top n chunck infomation
     ├── data/               # your source files (created automatically)  
     └── chromaDB/           # Chroma index + .last_indexed marker (auto-created) 
 ```
