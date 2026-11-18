@@ -1,208 +1,156 @@
-RAG • ChromaDB + Local Llama 3.2 (3B) Streamlit App
-===================================================
+# Local RAG with ChromaDB and Llama 3.2
 
-A minimal, **no-framework** Retrieval-Augmented Generation UI that lets you upload files, build a local Chroma vector index with **BAAI/bge-small-en-v1.5** embeddings, and answer questions using **Ollama** + **Llama 3.2 (3B)**. Everything runs locally.
+A minimal, framework-free Retrieval-Augmented Generation app that runs **entirely on your machine**. Upload documents, index them in a local vector database, and ask questions. Answers are grounded in your files and come with citations.
 
-Features
---------
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B)
+![ChromaDB](https://img.shields.io/badge/vector%20store-ChromaDB-orange)
+![Ollama](https://img.shields.io/badge/LLM-Ollama%20%7C%20Llama%203.2%203B-black)
 
-*   📂 Drag-and-drop **PDF / DOCX / HTML / MD / TXT**.
-    
-*   ✂️ Configurable **chunk size** & **overlap**.
-    
-*   🔎 Fast semantic **retrieval** (top-K, optional file-type filter).
-    
-*   🧠 Local **LLM generation** via Ollama (llama3.2:3b by default).
-    
-*   🧾 Automatic, human-readable **citations** (title → file path).
-    
-*   🧰 One-click **(Re)Index**; auto-detects stale indexes.
-    
-*   🗃️ On-disk persistence in ./chromaDB.
-    
+---
 
-Quickstart
-----------
+## Overview
 
-### 1) Prerequisites
+Most RAG tutorials hide the mechanics behind large frameworks. This project wires the pieces together directly: **loaders → chunking → embeddings → vector search → prompt → local LLM**. Each step lives in plain, readable Python, so it works as both a usable tool and a reference for how RAG works.
 
-*   **Python** 3.10+ (recommend a virtual environment)
-    
-*   **Ollama** installed and running locally
-    
-    *   ollama pull llama3.2:3b
-        
-    *   You can swap to a different local model later by editing generate().
-        
+No data leaves your computer: documents, embeddings and the model all stay local.
 
-> Optional (for GPU embeddings): install PyTorch with CUDA before sentence-transformers.
+## Features
 
-### 2) Install dependencies
+- **Many file types:** PDF, DOCX, HTML, Markdown and TXT, by drag and drop or from the `data/` folder.
+- **Configurable chunking:** chunk size and overlap are set in the sidebar.
+- **Semantic retrieval:** top-K search over `BAAI/bge-small-en-v1.5` embeddings, with an optional file-type filter.
+- **Grounded answers:** the model is told to use only the retrieved context, and to say so when the answer isn't there.
+- **Citations:** each answer cites the source title and file path.
+- **Smart re-indexing:** a one-click **(Re)Index** that detects stale indexes by comparing file modification times.
+- **Persistent index:** stored on disk in `./chromaDB`.
+- **Transparent retrieval:** the retrieved chunks are shown with their metadata and cosine distance.
 
-` python -m venv .venv  source .venv/bin/activate    # Windows: .venv\Scripts\activate  pip install -U pip  pip install streamlit chromadb sentence-transformers ollama \              docx2txt beautifulsoup4 markdown pypdf   `
+## Architecture
 
-### 3) Run
-
-`   streamlit run app.py   `
-
-Open the URL Streamlit prints (usually [http://localhost:8501](http://localhost:8501)).
-
-How to Use
-----------
-
-1.  **Upload documents** in the “Upload documents” section(or place them in the ./data folder beforehand).
-    
-2.  Click **(Re)Index** in the sidebar (first run will download the embedding model).
-    
-3.  In **Ask your corpus**, enter a question and press **Ask**.
-    
-4.  Review the **retrieved chunks** and the **grounded answer** with citations.
-    
-
-**Sidebar controls**
-
-*   **Top-K (retrieval)**: number of chunks to feed the LLM.
-    
-*   **Chunk size / overlap (chars)**: controls chunking during indexing.
-    
-*   **Filter by file type**: restrict retrieval to a specific loader type.
-    
-*   **LLM temperature**: keep low (≈0.2) for factual answers.
-    
-
-Project Structure
------------------
-```       
-    ├── rag.py
-    ├── peek_chroma.py      # script to look at top n chunck infomation
-    ├── data/               # your source files (created automatically)  
-    └── chromaDB/           # Chroma index + .last_indexed marker (auto-created) 
+```
+ Files (PDF / DOCX / HTML / MD / TXT)
+          |
+   [Loaders]  pypdf · docx2txt · BeautifulSoup · markdown
+          |
+   [Chunking]  size 1200 / overlap 150 (configurable)
+          |
+   [Embeddings]  bge-small-en-v1.5 (normalised)
+          |
+   [ChromaDB]  persistent collection "real_docs"
+          |
+ Question --> embed --> top-K nearest chunks
+          |
+   [Prompt]  strict "context only + cite sources" system prompt
+          |
+   [Ollama]  llama3.2:3b --> answer with citations
 ```
 
-What’s Inside (Architecture)
-----------------------------
+| Stage | Choice | Why |
+|---|---|---|
+| Embeddings | `BAAI/bge-small-en-v1.5` | Small, fast and strong for retrieval. Normalised for cosine search. |
+| Vector store | ChromaDB `PersistentClient` | Zero-config, on-disk, supports metadata filters. |
+| LLM | Llama 3.2 3B via Ollama | Runs on a laptop. The model can be swapped in one line. |
+| Re-indexing | File mtimes vs `.last_indexed` | Avoids re-embedding unchanged files. |
 
-### Loaders
+## Getting started
 
-*   **PDF**: pypdf.PdfReader (text-based PDFs; image-only PDFs won’t OCR)
-    
-*   **DOCX**: docx2txt
-    
-*   **HTML/HTM**: BeautifulSoup to strip tags/scripts/styles
-    
-*   **MD/Markdown**: render to HTML with markdown then strip tags
-    
-*   **TXT**: plain text
-    
+### Prerequisites
 
-Unsupported extensions are skipped gracefully.
+- Python 3.10 or newer
+- [Ollama](https://ollama.com/) installed and running
+- Pull the model once:
 
-### Chunking
+  ```bash
+  ollama pull llama3.2:3b
+  ```
 
-*   Function: chunk\_text(t, max\_chars, overlap)
-    
-*   Default sliders: **size 1200**, **overlap 150** characters
-    
-*   Goal: balance **coherence** (big enough to stand alone) and **precision** (not too big to dilute embeddings)
-    
+### Install
 
-### Embeddings & Index
+```bash
+git clone https://github.com/Gaurang111/RAGwithLlama.git
+cd RAGwithLlama
 
-*   **Model**: BAAI/bge-small-en-v1.5 via sentence-transformers
-    
-*   **Normalization**: enabled (normalize\_embeddings=True) for cosine search
-    
-*   **Vector store**: Chroma PersistentClient at ./chromaDB, collection name real\_docs
-    
-*   **Reindexing**: compares file mtimes to ./chromaDB/.last\_indexed
-    
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+source .venv/bin/activate
 
-### Retrieval
-
-*   Encodes the **query** and requests **top-K** nearest chunks from Chroma
-    
-*   Optional where={"filetype": } filter
-    
-*   Displays chunk metadata (title, path, last\_modified, chunk index) + a score (cosine **distance**; lower = closer)
-    
-
-### Prompting & Generation
-
-*   Strict **system prompt**: _Use ONLY the provided context; otherwise say you don’t know; cite (title → file path)._
-    
-*   Builds a single prompt with ordered context blocks.
-    
-*   **LLM**: ollama.chat(model="llama3.2:3b", temperature=)
-    
-
-Configuration
--------------
-
-Top of app.py:
-
-```   
-DATA_DIR     = pathlib.Path("./data")  
-CHROMA_DIR   = "./chromaDB"  
-COLLECTION   = "real_docs"  
-EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"   
+pip install -U pip
+pip install streamlit chromadb sentence-transformers ollama \
+            docx2txt beautifulsoup4 markdown pypdf
 ```
 
-Change **LLM** / decoding in generate():
+For GPU-accelerated embeddings, install a CUDA build of PyTorch before `sentence-transformers`.
 
-``` 
-resp = ollama.chat(model="llama3.2:3b",options={"temperature": temperature}  )   
+### Run
+
+```bash
+streamlit run rag.py
 ```
 
+Open the URL Streamlit prints, usually <http://localhost:8501>.
 
-Troubleshooting
----------------
+## Usage
 
-*   **“Index appears stale or missing”**
-    
-    *   Click **(Re)Index**; first run downloads the embedding model.
-        
-*   **“No relevant context found.”**
-    
-    *   Broaden your question, increase **Top-K**, reindex, or check file types.
-        
-*   **Ollama errors (model not found / server not running)**
-    
-    *   Ensure ollama serve is running and ollama pull llama3.2:3b completed.
-        
-*   **Image-only PDFs return empty text**
-    
-    *   The app doesn’t OCR. Convert to text-based PDFs or add an OCR step upstream.
-        
-*   **Memory/latency issues while indexing**
-    
-    *   Reduce **chunk size** or index fewer files at once.
-        
+1. **Add documents** in the *Upload documents* section, or drop them into `./data` beforehand.
+2. Click **(Re)Index** in the sidebar. The first run downloads the embedding model.
+3. Type a question under **Ask your corpus** and press **Ask**.
+4. Review the retrieved chunks and the answer with its citations.
 
-Security & Privacy
-------------------
+| Sidebar control | Effect |
+|---|---|
+| Top-K | Number of chunks passed to the LLM. |
+| Chunk size / overlap | Chunking applied at index time. |
+| File-type filter | Restrict retrieval to one document type. |
+| Temperature | Keep low (about 0.2) for factual answers. |
 
-*   All documents and embeddings are stored **locally** under ./data and ./chromaDB.
-    
-*   The model runs locally via Ollama; no calls are made to external APIs by this app.
-    
-*   Always review retrieved context for sensitive content before sharing outputs.
-    
+## Configuration
 
-Extending to “Advanced RAG” 
--------------------------------------------
+Constants at the top of `rag.py`:
 
-This app is **basic RAG** by design. You can significantly improve quality by adding:
+```python
+DATA_DIR        = pathlib.Path("./data")
+CHROMA_DIR      = "./chromaDB"
+COLLECTION      = "real_docs"
+EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+```
 
-*   **Hybrid/ensemble retrieval** (dense + BM25) with **RRF** fusion
-    
-*   **Query rewriting** (multi-query, step-back)
-    
-*   **Parent–child / multi-vector indexing** (small match, big context)
-    
-*   **Reranking** (cross-encoder) & **MMR diversification**
-    
-*   **Contextual compression** (keep only the most relevant spans)
-    
-*   **Semantic/structure-aware chunking** & **self-querying filters**
-    
-*   **Prompt-injection safety**, **freshness filters**, caching & eval loops
+To use a different local model, change the model name in `generate()`:
+
+```python
+resp = ollama.chat(model="llama3.2:3b", options={"temperature": temperature}, ...)
+```
+
+## Project structure
+
+```
+RAGwithLlama/
+├── rag.py            # Streamlit app: loaders, chunking, indexing, retrieval, generation
+├── peek_chroma.py    # Utility to inspect the top-N stored chunks
+├── data/             # Your source documents
+└── chromaDB/         # Persistent vector index (auto-created)
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| "Index appears stale or missing" | Click **(Re)Index**. The first run downloads the embedding model. |
+| "No relevant context found" | Rephrase the question, raise Top-K, re-index, or check the file types. |
+| Ollama errors | Make sure `ollama serve` is running and `ollama pull llama3.2:3b` has finished. |
+| Empty text from a PDF | Image-only PDFs are not OCR'd. Use a text-based PDF or add an OCR step. |
+| High memory or slow indexing | Reduce chunk size or index fewer files at a time. |
+
+## Privacy
+
+Documents and embeddings are stored locally in `./data` and `./chromaDB`, and the model runs locally through Ollama. The app makes no external API calls once the models are downloaded.
+
+## Roadmap
+
+This is intentionally a *basic* RAG pipeline. Natural next steps:
+
+- Hybrid retrieval (dense + BM25) with reciprocal-rank fusion
+- Query rewriting (multi-query, step-back)
+- Parent–child indexing, reranking with a cross-encoder, and MMR diversification
+- Contextual compression and semantic, structure-aware chunking
+- OCR for scanned PDFs, plus an evaluation loop
